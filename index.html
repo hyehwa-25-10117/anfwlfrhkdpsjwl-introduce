@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>초임계 CO₂ 추출 공정 시뮬레이터</title>
+<style>
+  :root{
+    --cream:#F5F1E8; --sage:#8BAF9E; --sagedk:#1E4D45; --ink:#2B211C;
+    --muted:#5B5048; --white:#FFFFFF;
+    --solid:#3E6B9B; --liquid:#2E9E86; --gas:#D89A3B; --scf:#8C5AA8;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{
+    font-family:'Segoe UI','Noto Sans KR',sans-serif;
+    background:var(--cream); color:var(--ink); line-height:1.6;
+    padding:20px; min-height:100vh;
+  }
+  .wrap{max-width:1100px; margin:0 auto;}
+  header{text-align:center; margin-bottom:22px;}
+  header h1{
+    font-family:Georgia,'Times New Roman',serif;
+    font-size:30px; color:var(--sagedk); font-weight:700; letter-spacing:-.5px;
+  }
+  header p{color:var(--muted); font-size:14px; margin-top:6px;}
+
+  .grid{display:grid; grid-template-columns:1fr 1fr; gap:18px;}
+  @media(max-width:820px){ .grid{grid-template-columns:1fr;} }
+
+  .card{
+    background:var(--white); border:1px solid rgba(30,77,69,.18);
+    border-radius:14px; padding:18px 20px;
+  }
+  .card h2{font-size:16px; color:var(--sagedk); margin-bottom:14px; font-weight:600;}
+
+  /* controls */
+  .ctrl{margin-bottom:16px;}
+  .ctrl .row{display:flex; justify-content:space-between; align-items:baseline; margin-bottom:6px;}
+  .ctrl label{font-size:13px; color:var(--muted); font-weight:600;}
+  .ctrl .val{font-size:15px; font-weight:700; color:var(--ink);}
+  input[type=range]{width:100%; accent-color:var(--sagedk); height:6px;}
+
+  .statebox{
+    text-align:center; padding:16px; border-radius:12px; margin:6px 0 12px;
+    background:var(--cream); transition:background .3s;
+  }
+  .statebox .lbl{font-size:12px; color:var(--muted); letter-spacing:1px;}
+  .statebox .st{font-size:30px; font-weight:800; margin-top:2px;}
+  .statebox .why{font-size:12px; color:var(--muted); margin-top:6px;}
+
+  .btns{display:flex; gap:10px;}
+  button{
+    flex:1; padding:11px; border-radius:9px; border:1.5px solid var(--sagedk);
+    background:var(--white); color:var(--sagedk); font-weight:700; font-size:14px;
+    cursor:pointer; transition:all .15s;
+  }
+  button:hover:not(:disabled){background:var(--sagedk); color:var(--white);}
+  button:disabled{opacity:.4; cursor:not-allowed;}
+  button.primary{background:var(--scf); border-color:var(--scf); color:#fff;}
+  button.primary:hover:not(:disabled){background:#733f8f;}
+
+  /* phase diagram */
+  svg{width:100%; height:auto; display:block;}
+
+  /* process */
+  .stagelabel{font-size:15px; font-weight:700; color:var(--sagedk); min-height:22px; margin-bottom:4px;}
+  .stagedesc{font-size:13px; color:var(--muted); min-height:38px;}
+  .progress{display:flex; gap:6px; margin-top:12px;}
+  .pstep{flex:1; height:6px; border-radius:3px; background:rgba(30,77,69,.15);}
+  .pstep.active{background:var(--scf);}
+
+  .accordion{margin-top:18px;}
+  .accordion summary{
+    cursor:pointer; font-weight:700; color:var(--sagedk); font-size:14px;
+    padding:10px 0; list-style:none;
+  }
+  .accordion summary::before{content:'▸ '; }
+  .accordion[open] summary::before{content:'▾ '; }
+  .accordion p{font-size:13px; color:var(--ink); padding:4px 0 8px;}
+  .foot{text-align:center; font-size:11px; color:var(--muted); margin-top:18px; font-style:italic;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>초임계 CO₂ 추출 공정 시뮬레이터</h1>
+    <p>온도와 압력을 조절해 이산화 탄소의 상태를 바꾸고, 디카페인 커피 추출 과정을 살펴보세요.</p>
+  </header>
+
+  <div class="card" style="margin-bottom:18px;">
+    <h2>조작 패널</h2>
+    <div class="ctrl">
+      <div class="row"><label>온도</label><span class="val"><span id="tval">40</span> ℃</span></div>
+      <input type="range" id="temp" min="0" max="80" value="40" step="1">
+    </div>
+    <div class="ctrl">
+      <div class="row"><label>압력</label><span class="val"><span id="pval">90</span> 바</span></div>
+      <input type="range" id="pres" min="1" max="300" value="90" step="1">
+    </div>
+    <div class="statebox" id="statebox">
+      <div class="lbl">현재 CO₂ 상태</div>
+      <div class="st" id="statetext">초임계 유체</div>
+      <div class="why" id="whytext"></div>
+    </div>
+    <div class="btns">
+      <button class="primary" id="startBtn">추출 시작 ▶</button>
+      <button id="resetBtn">초기화</button>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>상평형 그림 (P–T 다이어그램)</h2>
+      <svg id="phase" viewBox="0 0 420 340" xmlns="http://www.w3.org/2000/svg"></svg>
+    </div>
+
+    <div class="card">
+      <h2>추출 공정 — 디카페인 커피</h2>
+      <svg id="process" viewBox="0 0 420 250" xmlns="http://www.w3.org/2000/svg"></svg>
+      <div class="stagelabel" id="stageLabel">추출 시작 버튼을 눌러주세요</div>
+      <div class="stagedesc" id="stageDesc">초임계 상태(온도 31℃↑, 압력 73.8바↑)에서만 추출을 시작할 수 있어요.</div>
+      <div class="progress" id="progress">
+        <div class="pstep"></div><div class="pstep"></div><div class="pstep"></div><div class="pstep"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card accordion-wrap" style="margin-top:18px;">
+    <details class="accordion">
+      <summary>왜 이산화 탄소(CO₂)를 쓸까?</summary>
+      <p>CO₂는 임계 온도가 약 31℃로 낮아, 열에 약한 향·성분도 손상 없이 추출할 수 있어요. 독성이 없고 불에 타지 않으며 값이 싸고 구하기 쉽습니다. 추출이 끝나고 압력을 낮추면 CO₂가 기체로 날아가 잔류 용매가 남지 않고, 그 기체를 다시 압축해 재사용할 수 있어 친환경적입니다.</p>
+    </details>
+  </div>
+
+  <p class="foot">임계점 기준값(약 31℃, 73.8바)은 실제 값이며, 그 밖의 수치·속도는 개념 이해를 돕기 위한 예시입니다.</p>
+</div>
+
+<script>
+const TC = 31, PC = 73.8; // 임계 온도(℃), 임계 압력(bar)
+const tempEl = document.getElementById('temp');
+const presEl = document.getElementById('pres');
+const tval = document.getElementById('tval');
+const pval = document.getElementById('pval');
+const statetext = document.getElementById('statetext');
+const whytext = document.getElementById('whytext');
+const statebox = document.getElementById('statebox');
+const startBtn = document.getElementById('startBtn');
+const resetBtn = document.getElementById('resetBtn');
+
+const COL = { 고체:'#3E6B9B', 액체:'#2E9E86', 기체:'#D89A3B', 초임계:'#8C5AA8' };
+
+function getState(t, p){
+  // 단순화한 판정
+  if (p < 5) return '기체';
+  if (t < TC && p >= PC) return '액체';
+  if (t >= TC && p >= PC) return '초임계';
+  if (t < TC && p < PC && p > 60) return '액체'; // 낮은 온도·중간압
+  return '기체';
+}
+function whyText(t,p,s){
+  if(s==='초임계') return '온도와 압력이 모두 임계점을 넘어 초임계 유체입니다.';
+  if(s==='액체') return '임계 온도보다 낮고 압력이 충분히 높아 액체입니다.';
+  return '압력이 임계 압력(73.8바)보다 낮아 기체입니다.';
+}
+
+let animating = false;
+
+function update(){
+  const t = +tempEl.value, p = +presEl.value;
+  tval.textContent = t; pval.textContent = p;
+  const s = getState(t,p);
+  const name = s==='초임계' ? '초임계 유체' : s;
+  statetext.textContent = name;
+  statetext.style.color = COL[s];
+  statebox.style.background = COL[s] + '22';
+  whytext.textContent = whyText(t,p,s);
+  startBtn.disabled = (s !== '초임계') || animating;
+  drawPhase(t,p,s);
+}
+
+/* ---------- 상평형 그림 ---------- */
+function drawPhase(t,p,s){
+  const svg = document.getElementById('phase');
+  const W=420,H=340, ox=55, oy=H-45, pw=320, ph=H-90;
+  const x = ox + (t/80)*pw;
+  const y = oy - (p/300)*ph;
+  // 영역 좌표 (임계점 위치)
+  const cx = ox + (TC/80)*pw;
+  const cy = oy - (PC/300)*ph;
+  svg.innerHTML = `
+    <rect x="${ox}" y="${oy-ph}" width="${cx-ox}" height="${(oy-ph)>0?(cy-(oy-ph)):cy-(oy-ph)}" fill="${COL.고체}" opacity=".28"/>
+    <rect x="${ox}" y="${oy-ph}" width="${cx-ox}" height="${cy-(oy-ph)}" fill="${COL.고체}" opacity=".28"/>
+    <rect x="${cx}" y="${oy-ph}" width="${(ox+pw)-cx}" height="${cy-(oy-ph)}" fill="${COL.초임계}" opacity="${s==='초임계'?'.55':'.3'}"/>
+    <rect x="${ox}" y="${cy}" width="${cx-ox}" height="${oy-cy}" fill="${COL.액체}" opacity=".28"/>
+    <rect x="${cx}" y="${cy}" width="${(ox+pw)-cx}" height="${oy-cy}" fill="${COL.기체}" opacity=".3"/>
+    <line x1="${ox}" y1="${oy}" x2="${ox+pw}" y2="${oy}" stroke="#5B5048" stroke-width="1.5"/>
+    <line x1="${ox}" y1="${oy}" x2="${ox}" y2="${oy-ph}" stroke="#5B5048" stroke-width="1.5"/>
+    <text x="20" y="${oy-ph+4}" font-size="12" fill="#5B5048" font-weight="600">압력</text>
+    <text x="${ox+pw-40}" y="${oy+28}" font-size="12" fill="#5B5048" font-weight="600">온도 →</text>
+    <text x="${ox+10}" y="${oy-ph+22}" font-size="12" fill="#1F3F63" font-weight="700">고체</text>
+    <text x="${ox+22}" y="${cy-8}" font-size="12" fill="#195C4E" font-weight="700">액체</text>
+    <text x="${cx+50}" y="${oy-14}" font-size="12" fill="#8A5E13" font-weight="700">기체</text>
+    <text x="${cx+30}" y="${oy-ph+22}" font-size="12" fill="#5E2E7A" font-weight="700">초임계 유체</text>
+    <circle cx="${cx}" cy="${cy}" r="4" fill="#C0392B"/>
+    <text x="${cx-70}" y="${cy+16}" font-size="11" fill="#A32D2D" font-weight="700">임계점</text>
+    <circle cx="${x}" cy="${y}" r="8" fill="${COL[s]}" stroke="#fff" stroke-width="2.5"/>
+    <circle cx="${x}" cy="${y}" r="13" fill="none" stroke="${COL[s]}" stroke-width="1.5" opacity=".5"/>
+  `;
+}
+
+/* ---------- 추출 공정 애니메이션 ---------- */
+const stages = [
+  {label:'① CO₂ 주입 · 가압', desc:'CO₂를 추출기에 넣고 온도·압력을 높여 초임계 상태로 만듭니다.'},
+  {label:'② 추출', desc:'초임계 CO₂가 원두 사이를 지나며 카페인 분자만 녹여 함께 빠져나옵니다.'},
+  {label:'③ 분리 (감압)', desc:'압력을 낮추면 CO₂는 기체로 날아가고, 녹아 있던 카페인만 남아 분리됩니다.'},
+  {label:'④ CO₂ 재순환', desc:'기체가 된 CO₂를 다시 압축해 재사용합니다. 잔류 용매가 없어 친환경적입니다.'},
+];
+let procStage = -1;
+function drawProcess(stage, prog){
+  const svg = document.getElementById('process');
+  // 추출기 통
+  let beans = '';
+  // 원두 (작은 갈색 원)
+  const beanPos = [[70,150],[95,165],[80,180],[110,155],[65,190],[100,190]];
+  beanPos.forEach(b=> beans += `<ellipse cx="${b[0]}" cy="${b[1]}" rx="7" ry="5" fill="#6B4A2B"/>`);
+  // 카페인 분자
+  let caff = '';
+  if(stage>=1){
+    for(let i=0;i<5;i++){
+      let cy2 = 150 - (stage>=2? 0: prog*80) - (stage>=2? 60:0);
+      let baseY = stage===1 ? 150 - prog*70 : 60;
+      caff += `<circle cx="${75+i*12}" cy="${baseY - i*4}" r="4" fill="#C0392B"/>`;
+    }
+  }
+  // 상태 색 오버레이 (초임계=보라, 기체=주황)
+  let fluidColor = stage===2 ? '#D89A3B' : '#8C5AA8';
+  let fluidOpacity = stage<0 ? 0 : .25;
+  svg.innerHTML = `
+    <rect x="45" y="60" width="110" height="150" rx="8" fill="${fluidColor}" opacity="${fluidOpacity}" stroke="#5B5048" stroke-width="1.5"/>
+    <text x="100" y="52" font-size="11" fill="#5B5048" text-anchor="middle" font-weight="600">추출기</text>
+    ${beans}
+    ${caff}
+    <!-- 화살표: CO2 흐름 -->
+    <line x1="100" y1="215" x2="100" y2="235" stroke="#8C5AA8" stroke-width="3" opacity="${stage>=0?1:.2}"/>
+    <polygon points="94,215 106,215 100,205" fill="#8C5AA8" opacity="${stage>=0?1:.2}"/>
+    <text x="100" y="248" font-size="10" fill="#5E2E7A" text-anchor="middle">CO₂ 주입</text>
+
+    <!-- 분리기 -->
+    <rect x="250" y="60" width="110" height="150" rx="8" fill="none" stroke="#5B5048" stroke-width="1.5"/>
+    <text x="305" y="52" font-size="11" fill="#5B5048" text-anchor="middle" font-weight="600">분리기</text>
+    ${stage>=2 ? '<text x="305" y="90" font-size="10" fill="#8A5E13" text-anchor="middle">↑ CO₂ 기체</text>' : ''}
+    ${stage>=2 ? '<rect x="285" y="170" width="40" height="30" rx="4" fill="#6B4A2B" opacity=".8"/><text x="305" y="217" font-size="10" fill="#4A1B0C" text-anchor="middle">카페인</text>' : ''}
+    ${stage>=3 ? '<path d="M360 90 Q400 90 400 150 Q400 210 155 210" fill="none" stroke="#8C5AA8" stroke-width="2" stroke-dasharray="5,4" opacity=".7"/><text x="330" y="30" font-size="10" fill="#5E2E7A">CO₂ 재순환</text>' : ''}
+
+    <!-- 연결관 -->
+    <line x1="155" y1="120" x2="250" y2="120" stroke="#5B5048" stroke-width="2" opacity="${stage>=1?1:.2}"/>
+    <polygon points="250,116 250,124 260,120" fill="#5B5048" opacity="${stage>=1?1:.2}"/>
+  `;
+}
+
+function setProgress(n){
+  document.querySelectorAll('.pstep').forEach((el,i)=> el.classList.toggle('active', i<=n));
+}
+
+let timers=[];
+function clearTimers(){ timers.forEach(t=>clearTimeout(t)); timers=[]; }
+
+function runProcess(){
+  if(getState(+tempEl.value,+presEl.value)!=='초임계') return;
+  animating = true; startBtn.disabled = true;
+  clearTimers();
+  let step=0;
+  function next(){
+    if(step>=stages.length){ animating=false; update(); 
+      document.getElementById('stageLabel').textContent='완료!';
+      document.getElementById('stageDesc').textContent='카페인이 분리되고 CO₂는 재사용됩니다. 잔류 용매 없이 추출이 끝났습니다.';
+      return;
+    }
+    procStage=step;
+    document.getElementById('stageLabel').textContent = stages[step].label;
+    document.getElementById('stageDesc').textContent = stages[step].desc;
+    setProgress(step);
+    // 압력 높을수록 추출이 빨라지는 효과: 2단계 지속시간 단축
+    let dur = 1500;
+    if(step===1){ const p=+presEl.value; dur = Math.max(900, 2200 - p*4); }
+    // 간단 프레임 애니메이션
+    let start=performance.now();
+    function frame(now){
+      let prog=Math.min((now-start)/dur,1);
+      drawProcess(step, prog);
+      if(prog<1) requestAnimationFrame(frame);
+      else { step++; timers.push(setTimeout(next,300)); }
+    }
+    requestAnimationFrame(frame);
+  }
+  next();
+}
+
+function resetProcess(){
+  clearTimers(); animating=false; procStage=-1;
+  document.getElementById('stageLabel').textContent='추출 시작 버튼을 눌러주세요';
+  document.getElementById('stageDesc').textContent='초임계 상태(온도 31℃↑, 압력 73.8바↑)에서만 추출을 시작할 수 있어요.';
+  setProgress(-1);
+  drawProcess(-1,0);
+  update();
+}
+
+tempEl.addEventListener('input', update);
+presEl.addEventListener('input', update);
+startBtn.addEventListener('click', runProcess);
+resetBtn.addEventListener('click', resetProcess);
+
+// init
+drawProcess(-1,0);
+update();
+</script>
+</body>
+</html>
